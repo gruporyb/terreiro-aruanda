@@ -19,9 +19,14 @@ export const initialOnlineState = () => ({
   view: null,
   waiting: 0,
   error: null,
+  capabilities: null, // { google, dev }: tipos de login que o servidor aceita
+  user: null, // perfil logado: { name, points, wins, losses, winStreak, lossStreak, rank }
+  authError: null,
+  ranking: null, // { entries, me, total }
+  matchResult: null, // pontos da última partida (chega depois do fim)
 });
 
-const MATCH_FIELDS = { role: null, opponentName: null, view: null };
+const MATCH_FIELDS = { role: null, opponentName: null, view: null, matchResult: null };
 
 /** Volta ao ponto "conectado, sem partida" (usado para jogar de novo). */
 export const resetMatch = (state) => ({
@@ -42,7 +47,24 @@ export const withStatus = (state, status, error = state.error) => ({ ...state, s
 export function applyServerMessage(state, message) {
   switch (message.type) {
     case SERVER.HELLO:
-      return { state: { ...state, status: ONLINE_STATUS.CONNECTED, rules: message.rules }, events: [] };
+      return {
+        state: { ...state, status: ONLINE_STATUS.CONNECTED, rules: message.rules, capabilities: message.auth ?? null },
+        events: [],
+      };
+
+    case SERVER.AUTH_OK:
+      return { state: { ...state, user: message.user, authError: null }, events: [] };
+
+    case SERVER.AUTH_ERROR:
+      return { state: { ...state, user: null, authError: { code: message.code, message: message.message } }, events: [] };
+
+    case SERVER.RANKING:
+      return { state: { ...state, ranking: { entries: message.entries, me: message.me, total: message.total } }, events: [] };
+
+    case SERVER.MATCH_RESULT: {
+      const { type, ...result } = message;
+      return { state: { ...state, matchResult: result }, events: [] };
+    }
 
     case SERVER.QUEUE:
       return {

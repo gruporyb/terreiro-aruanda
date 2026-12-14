@@ -495,3 +495,107 @@ body {
     animation-duration: 3s;
   }
 }
+
+/* ---------- conta (login) ---------- */
+.account {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  width: 100%;
+  padding: 12px 14px;
+  border: 2px solid #e5e7eb;
+  border-radius: 12px;
+  font-family: Arial, sans-serif;
+}
+
+.account--stacked {
+  flex-direction: column;
+  align-items: stretch;
+  text-align: center;
+}
+
+.account p {
+  margin: 0;
+}
+
+.account__hint {
+  color: var(--color-muted);
+  font-size: 0.8rem;
+}
+
+.google-button {
+  display: flex;
+  justify-content: center;
+  min-height: 44px;
+}
+
+.button:disabled {
+  border-color: #d1d5db;
+  color: #9ca3af;
+  cursor: not-allowed;
+}
+
+/* ---------- ranking ---------- */
+.ranking {
+  width: min(100%, 640px);
+  margin: 8px auto 0;
+  font-family: Arial, sans-serif;
+}
+
+.ranking__scroll {
+  overflow-x: auto;
+}
+
+.ranking__table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.95rem;
+}
+
+.ranking__table caption {
+  padding: 8px 0;
+  color: var(--color-muted);
+  font-size: 0.85rem;
+  text-align: left;
+}
+
+.ranking__table th,
+.ranking__table td {
+  padding: 10px 8px;
+  border-bottom: 1px solid #e5e7eb;
+  text-align: right;
+}
+
+.ranking__table th:nth-child(2),
+.ranking__table td:nth-child(2) {
+  text-align: left;
+}
+
+.ranking__table tbody th {
+  font-weight: normal;
+}
+
+.ranking__row--me {
+  background: #ecfdf5;
+  font-weight: bold;
+}
+
+.ranking__message,
+.ranking__me,
+.ranking__hint {
+  margin: 16px 0 0;
+  color: var(--color-muted);
+  text-align: center;
+}
+
+.scoring-guide p,
+.orixa-guide p {
+  margin: 0 0 8px;
+}
+
+.orixa-guide ul {
+  margin: 0 0 12px;
+  padding-left: 20px;
+}

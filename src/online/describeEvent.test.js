@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { describeEnding, describeEvent, describeStatus } from "./describeEvent.js";
+import { describeEnding, describeEvent, describeMatchResult, describeStatus } from "./describeEvent.js";
 
 const card = { name: "Zé do Coco", defense: 0 };
 const played = (overrides) => ({
@@ -72,5 +72,45 @@ describe("describeEnding", () => {
     expect(describeEnding({ winner: "you", endReason: "life" })).toEqual({ title: "Vitória!", subtitle: "Você derrotou o oponente." });
     expect(describeEnding({ winner: "you", endReason: "abandon" }).subtitle).toBe("O oponente desistiu da batalha.");
     expect(describeEnding({ winner: "opponent", endReason: "life" }).title).toBe("Derrota.");
+  });
+});
+
+describe("Orixás nos eventos e no status", () => {
+  it("narra a escolha (sem revelar qual) e a revelação, do ponto de vista de cada um", () => {
+    expect(describeEvent({ type: "orixaChosen", role: "terreiro" }, "terreiro")).toBe("Você escolheu o Orixá.");
+    expect(describeEvent({ type: "orixaChosen", role: "demanda" }, "terreiro")).toBe("O oponente escolheu o Orixá.");
+
+    const reveal = { type: "orixaReveal", orixas: { terreiro: "iemanja", demanda: "xango" } };
+    expect(describeEvent(reveal, "terreiro")).toBe("Seu Orixá: Iemanjá (Água). Resiste a Fogo. Teme Ar. Oponente: Xangô (Fogo).");
+    expect(describeEvent(reveal, "demanda")).toBe("Seu Orixá: Xangô (Fogo). Resiste a Terra. Teme Água. Oponente: Iemanjá (Água).");
+  });
+
+  it("status da fase de escolha", () => {
+    const view = (orixa) => ({ phase: "orixa", you: { orixa } });
+    expect(describeStatus(view(null), 3)).toBe("Escolha o seu Orixá: o elemento dele define sua proteção.");
+    expect(describeStatus(view("xango"), 3)).toBe("Orixá escolhido. Aguardando o oponente...");
+  });
+});
+
+describe("describeMatchResult", () => {
+  const parts = [
+    { id: "base", label: "Vitória", points: 10 },
+    { id: "life", label: "Vida restante (22)", points: 22 },
+  ];
+
+  it("vitória: resumo com sinal, total e posição, e as parcelas", () => {
+    const text = describeMatchResult({ outcome: "win", delta: 32, formulaDelta: 32, points: 132, rank: 4, parts });
+    expect(text).toEqual({ summary: "+32 pontos (total 132, posição #4)", tone: "good", lines: ["+10  Vitória", "+22  Vida restante (22)"] });
+  });
+
+  it("derrota: valores negativos e aviso do piso em zero", () => {
+    const loss = describeMatchResult({ outcome: "loss", delta: -12, formulaDelta: -30, points: 0, rank: null, parts: [{ id: "base", label: "Derrota", points: -10 }] });
+    expect(loss.summary).toBe("-12 pontos (total 0)");
+    expect(loss.tone).toBe("bad");
+    expect(loss.lines).toEqual(["-10  Derrota", "Seus pontos não ficam abaixo de zero."]);
+  });
+
+  it("partida anulada", () => {
+    expect(describeMatchResult({ outcome: "void", message: "Partida anulada: não vale pontos." })).toEqual({ summary: "Partida anulada: não vale pontos.", tone: "neutral", lines: [] });
   });
 });

@@ -1,6 +1,6 @@
 import { Container, Graphics } from "pixi.js";
 import { COLORS } from "../../config/constants.js";
-import { ROLE } from "../pvp/pvpRules.js";
+import { describeOrixa } from "../pvp/orixaInfo.js";
 import { ELEMENT_COLORS } from "../elementColors.js";
 import { createLabel } from "../ui/createLabel.js";
 import { drawAxeOrbs, drawResourceBar } from "../ui/resourceBars.js";
@@ -12,12 +12,12 @@ const TIMER_COLOR = Object.freeze({
   urgent: COLORS.demand,
 });
 
-const describeRole = (role, demandElement) =>
-  role === ROLE.DEMANDA ? `Demanda de ${demandElement}` : "Terreiro";
+const MAX_NAME_CHARS = 14;
+const truncate = (text) => (text.length > MAX_NAME_CHARS ? `${text.slice(0, MAX_NAME_CHARS - 1)}…` : text);
 
 /**
- * Painel do duelo online. À esquerda, você; à direita, o oponente. No centro,
- * o seu Axé; o cronômetro fica junto ao botão de encerrar o giro.
+ * Painel do duelo online. À esquerda, você (com o seu Orixá); à direita, o
+ * oponente. No centro, o seu Axé; o cronômetro fica junto ao botão de encerrar o giro.
  */
 export class OnlineHud extends Container {
   #hud;
@@ -76,15 +76,24 @@ export class OnlineHud extends Container {
    *   `startingAxe` aparece como prévia enquanto o Axé ainda não foi definido (troca de cartas)
    */
   update({ view, opponentName, startingAxe }) {
-    const { you, opponent, demandElement } = view;
+    const { you, opponent } = view;
     const axe = you.maxAxe > 0 ? you.axe : startingAxe;
     const maxAxe = you.maxAxe > 0 ? you.maxAxe : startingAxe;
+    const myOrixa = describeOrixa(you.orixa);
+    const foeOrixa = describeOrixa(opponent.orixa);
 
-    this.#me.text = `Você (${describeRole(you.role, demandElement)})  ${you.life}/${you.maxLife}`;
-    this.#me.style.fill = this.#colorFor(you.role, demandElement);
-    this.#opponent.text = `${opponentName}  ${opponent.life}/${opponent.maxLife}`;
-    this.#opponent.style.fill = this.#colorFor(opponent.role, demandElement);
-    this.#opponentInfo.text = `${describeRole(opponent.role, demandElement)}  Proteção ${opponent.shield}  Mão ${opponent.handCount}`;
+    this.#me.text = `Você${myOrixa ? ` (${myOrixa.name})` : ""}  ${you.life}/${you.maxLife}`;
+    this.#me.style.fill = this.#colorOf(you.element);
+    this.#opponent.text = `${truncate(opponentName)}  ${opponent.life}/${opponent.maxLife}`;
+    this.#opponent.style.fill = this.#colorOf(opponent.element);
+
+    // O Orixá do adversário só aparece depois da revelação.
+    const foeText = foeOrixa
+      ? `${foeOrixa.name} (${foeOrixa.element})`
+      : opponent.orixaChosen
+        ? "Orixá escolhido"
+        : "Escolhendo o Orixá";
+    this.#opponentInfo.text = `${foeText}  Proteção ${opponent.shield}  Mão ${opponent.handCount}`;
     this.#axe.text = `Axé  ${axe}/${maxAxe}`;
     this.#round.text = `Rodada ${view.round}`;
     this.#shield.text = `Proteção: ${you.shield}`;
@@ -105,7 +114,7 @@ export class OnlineHud extends Container {
     this.#message.text = text;
   }
 
-  #colorFor(role, demandElement) {
-    return role === ROLE.DEMANDA ? ELEMENT_COLORS[demandElement] : COLORS.textTitle;
+  #colorOf(element) {
+    return element ? ELEMENT_COLORS[element] : COLORS.textTitle;
   }
 }

@@ -1,3 +1,5 @@
+import { describeOrixa } from "../game/pvp/orixaInfo.js";
+import { opponentOf } from "../game/pvp/pvpRules.js";
 import { MATCHUP, MATCHUP_LABEL } from "../game/rules/elements.js";
 
 const WHO = Object.freeze({ you: "Você", opponent: "O oponente" });
@@ -26,6 +28,13 @@ export function describeEvent(event, myRole) {
   const who = (role) => (role === myRole ? WHO.you : WHO.opponent);
 
   switch (event.type) {
+    case "orixaChosen":
+      return `${who(event.role)} escolheu o Orixá.`;
+    case "orixaReveal": {
+      const mine = describeOrixa(event.orixas[myRole]);
+      const theirs = describeOrixa(event.orixas[opponentOf(myRole)]);
+      return `Seu Orixá: ${mine.name} (${mine.element}). ${mine.matchupText} Oponente: ${theirs.name} (${theirs.element}).`;
+    }
     case "mulliganDone":
       return event.swapped > 0
         ? `${who(event.role)} trocou ${event.swapped} carta(s).`
@@ -47,6 +56,11 @@ export function describeEvent(event, myRole) {
 
 /** Texto de situação, quando nenhum evento recente precisa ser narrado. */
 export function describeStatus(view, mulliganMax) {
+  if (view.phase === "orixa") {
+    return view.you.orixa
+      ? "Orixá escolhido. Aguardando o oponente..."
+      : "Escolha o seu Orixá: o elemento dele define sua proteção.";
+  }
   if (view.phase === "mulligan") {
     return view.you.mulliganDone
       ? "Aguardando o oponente confirmar a troca..."
@@ -65,4 +79,26 @@ export function describeEnding(view) {
     };
   }
   return { title: "Derrota.", subtitle: "O oponente venceu esta batalha." };
+}
+
+const signed = (points) => (points > 0 ? `+${points}` : String(points));
+
+/**
+ * Resumo do resultado da partida (pontos) para a tela final.
+ * @returns {{ summary: string, tone: "good" | "bad" | "neutral", lines: string[] }}
+ */
+export function describeMatchResult(result) {
+  if (result.outcome === "void") {
+    return { summary: result.message ?? "Partida anulada: sem pontos.", tone: "neutral", lines: [] };
+  }
+
+  const rank = result.rank ? `, posição #${result.rank}` : "";
+  const lines = result.parts.map((part) => `${signed(part.points)}  ${part.label}`);
+  if (result.formulaDelta !== result.delta) lines.push("Seus pontos não ficam abaixo de zero.");
+
+  return {
+    summary: `${signed(result.delta)} pontos (total ${result.points}${rank})`,
+    tone: result.outcome === "win" ? "good" : "bad",
+    lines,
+  };
 }

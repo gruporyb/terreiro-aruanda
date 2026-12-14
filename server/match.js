@@ -5,14 +5,16 @@ import {
   forfeit,
   playCard,
   resolveMulliganTimeout,
+  resolveOrixaTimeout,
   submitMulligan,
+  submitOrixa,
   viewFor,
 } from "../src/game/pvp/duel.js";
 import { PVP_RULES, ROLE, opponentOf, publicRules } from "../src/game/pvp/pvpRules.js";
 import { CLIENT, SERVER } from "./protocol.js";
 import { realScheduler } from "./scheduler.js";
 
-const TIMER = Object.freeze({ MULLIGAN: "mulligan", TURN: "turn" });
+const TIMER = Object.freeze({ ORIXA: "orixa", MULLIGAN: "mulligan", TURN: "turn" });
 const ROLES = Object.values(ROLE);
 
 /**
@@ -29,13 +31,15 @@ export class Match {
   #onEnd;
   #duel = null;
   #isOver = false;
+  #startedPlaying = false;
   #timer = { handle: null, kind: null, deadline: 0, totalMs: 0 };
 
   /**
    * @param {object} options
    * @param {string} options.id
    * @param {{ terreiro: object, demanda: object }} options.players jogadores com `name` e `send(type, payload)`
-   * @param {() => void} [options.onEnd] chamado uma vez, quando a partida acaba
+   * @param {(match: Match, summary: object) => void} [options.onEnd] chamado uma vez, ao acabar; recebe o resumo
+   *   `{ winner, reason, round, startedPlaying, maxLife, lives }` usado para pontuar
    */
   constructor({ id, players, rng = Math.random, scheduler = realScheduler, rules = PVP_RULES, onEnd = () => {} }) {
     this.#id = id;
@@ -70,7 +74,7 @@ export class Match {
         rules: publicRules(this.#rules),
       });
     }
-    this.#armTimer(TIMER.MULLIGAN, this.#rules.mulliganMs);
+    this.#armTimer(TIMER.ORIXA, this.#rules.orixaMs);
     this.#broadcast([]);
   }
 
@@ -99,6 +103,8 @@ export class Match {
 
   #applyAction(role, message) {
     switch (message.type) {
+      case CLIENT.ORIXA:
+        return submitOrixa(this.#duel, role, message.orixaId);
       case CLIENT.MULLIGAN:
         return submitMulligan(this.#duel, role, message.cardIds, this.#rng);
       case CLIENT.PLAY:
@@ -112,13 +118,18 @@ export class Match {
 
   #commit(duel, events) {
     this.#duel = duel;
+    if (events.some((event) => event.type === "turnStart")) this.#startedPlaying = true;
 
     if (duel.phase === DUEL_PHASE.ENDED) {
       this.#isOver = true;
       this.#clearTimer();
       this.#broadcast(events);
-      this.#onEnd(this);
+      this.#onEnd(this, this.#summary());
       return;
+    }
+    // A revelação dos Orixás abre a troca de cartas, com relógio próprio.
+    if (events.some((event) => event.type === "orixaReveal")) {
+      this.#armTimer(TIMER.MULLIGAN, this.#rules.mulliganMs);
     }
     // Todo início de turno (inclusive o 1º, após a troca) reinicia o relógio.
     if (events.some((event) => event.type === "turnStart")) {
@@ -130,10 +141,11 @@ export class Match {
   #onTimeout() {
     if (this.#isOver) return;
 
-    const result =
-      this.#timer.kind === TIMER.MULLIGAN
-        ? resolveMulliganTimeout(this.#duel, this.#rng)
-        : endTurn(this.#duel, this.#duel.active, this.#rng, "timeout");
+    const { kind } = this.#timer;
+    let result;
+    if (kind === TIMER.ORIXA) result = resolveOrixaTimeout(this.#duel, this.#rng);
+    else if (kind === TIMER.MULLIGAN) result = resolveMulliganTimeout(this.#duel, this.#rng);
+    else result = endTurn(this.#duel, this.#duel.active, this.#rng, "timeout");
 
     if (result.ok) this.#commit(result.duel, result.events);
   }
@@ -151,6 +163,18 @@ export class Match {
   #clearTimer() {
     if (this.#timer.handle !== null) this.#scheduler.clearTimeout(this.#timer.handle);
     this.#timer = { handle: null, kind: null, deadline: 0, totalMs: 0 };
+  }
+
+  #summary() {
+    const { winner, endReason, round, rules, players } = this.#duel;
+    return {
+      winner,
+      reason: endReason,
+      round,
+      startedPlaying: this.#startedPlaying,
+      maxLife: rules.maxLife,
+      lives: { terreiro: players.terreiro.life, demanda: players.demanda.life },
+    };
   }
 
   #timerView() {

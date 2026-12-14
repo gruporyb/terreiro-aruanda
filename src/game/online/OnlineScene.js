@@ -1,7 +1,7 @@
 import { Container } from "pixi.js";
 import { CARD, COLORS } from "../../config/constants.js";
 import { createLayout } from "../../config/layout.js";
-import { describeEnding, describeEvent, describeStatus } from "../../online/describeEvent.js";
+import { describeEnding, describeEvent, describeMatchResult, describeStatus } from "../../online/describeEvent.js";
 import { sound } from "../audio/sound.js";
 import { loadCardArt } from "../cardArt.js";
 import { DragController } from "../DragController.js";
@@ -11,11 +11,11 @@ import { ELEMENT_COLORS } from "../elementColors.js";
 import { GameOverlay } from "../GameOverlay.js";
 import { Hand } from "../Hand.js";
 import { describeReward } from "../progress.js";
-import { ROLE } from "../pvp/pvpRules.js";
 import { MATCHUP, MATCHUP_LABEL, getMatchup } from "../rules/elements.js";
 import { GAME_STATUS } from "../rules/gameLogic.js";
 import { Button } from "../ui/Button.js";
 import { MulliganPanel } from "./MulliganPanel.js";
+import { OrixaPanel } from "./OrixaPanel.js";
 import { OnlineHud } from "./OnlineHud.js";
 import { PlayedCards } from "./PlayedCards.js";
 
@@ -35,6 +35,7 @@ export class OnlineScene {
   #callbacks;
   #state = null;
   #appliedView = null;
+  #appliedResult = null;
   #selected = new Set();
   #lastError = null;
   #shownTimerKey = "";
@@ -45,6 +46,7 @@ export class OnlineScene {
   #hud;
   #endTurnButton;
   #mulliganPanel;
+  #orixaPanel;
   #played;
   #overlay;
   #effects;
@@ -71,6 +73,7 @@ export class OnlineScene {
       onTap: () => this.#handleEndTurn(),
     });
     this.#mulliganPanel = new MulliganPanel({ layout, onConfirm: () => this.#confirmMulligan() });
+    this.#orixaPanel = new OrixaPanel({ layout, onConfirm: (orixaId) => this.#confirmOrixa(orixaId) });
     this.#played = new PlayedCards(art);
     this.#overlay = new GameOverlay({
       layout,
@@ -95,6 +98,7 @@ export class OnlineScene {
       this.#played,
       this.#hand,
       this.#mulliganPanel,
+      this.#orixaPanel,
       this.#overlay,
     );
     app.stage.addChild(this.#world, this.#effects);
@@ -139,6 +143,11 @@ export class OnlineScene {
       this.#appliedView = state.view;
       this.#apply(events);
     }
+    // Os pontos da partida chegam um instante depois da visão final.
+    if (state.matchResult !== this.#appliedResult) {
+      this.#appliedResult = state.matchResult;
+      if (this.#view) this.#renderOverlay();
+    }
   }
 
   #apply(events) {
@@ -161,15 +170,20 @@ export class OnlineScene {
     const view = this.#view;
     const { you } = view;
     const { rules, opponentName } = this.#state;
+    const inOrixa = view.phase === "orixa";
     const inMulligan = view.phase === "mulligan";
     const myTurn = this.#isMyTurn();
     const canSwap = inMulligan && !you.mulliganDone;
 
     this.#hud.update({ view, opponentName, startingAxe: rules.startingAxe });
     this.#hand.sync(you.hand, this.#table.center);
-    this.#hand.setPlayable((card) => (inMulligan ? !you.mulliganDone : myTurn && card.cost <= you.axe));
+    this.#hand.setPlayable((card) => {
+      if (inOrixa) return true;
+      return inMulligan ? !you.mulliganDone : myTurn && card.cost <= you.axe;
+    });
+    // O selo (+30% / ½) mostra o efeito contra o Orixá do ADVERSÁRIO, assim que ele é revelado.
     this.#hand.setMatchup((card) =>
-      you.role === ROLE.TERREIRO && card.power > 0 ? getMatchup(card.element, view.demandElement) : MATCHUP.NEUTRAL,
+      card.power > 0 && view.opponent.element ? getMatchup(card.element, view.opponent.element) : MATCHUP.NEUTRAL,
     );
     this.#hand.setSelected(canSwap ? this.#selected : NO_SELECTION);
     this.#endTurnButton.setEnabled(myTurn);
@@ -179,12 +193,26 @@ export class OnlineScene {
     } else {
       this.#mulliganPanel.hide();
     }
-    this.#table.setHintVisible(!inMulligan);
+    if (inOrixa) this.#orixaPanel.show({ confirmedId: you.orixa });
+    else this.#orixaPanel.hide();
+    this.#table.setHintVisible(!inOrixa && !inMulligan);
 
+    this.#renderOverlay();
+  }
+
+  /** Tela final: vitória/derrota, sacramento e pontos (quando já chegaram). */
+  #renderOverlay() {
+    const view = this.#view;
     const ended = view.phase === "ended";
     const status = !ended ? GAME_STATUS.PLAYING : view.winner === "you" ? GAME_STATUS.WON : GAME_STATUS.LOST;
-    const reward = this.#session.reward ? describeReward(this.#session.reward) : null;
-    this.#overlay.update(status, reward, ended ? describeEnding(view) : null);
+
+    const result = this.#state.matchResult ? describeMatchResult(this.#state.matchResult) : null;
+    this.#overlay.update(status, {
+      reward: this.#session.reward ? describeReward(this.#session.reward) : null,
+      ending: ended ? describeEnding(view) : null,
+      summary: result && { text: result.summary, tone: result.tone },
+      details: result?.lines ?? [],
+    });
   }
 
   // ------------------------------------------------------------ cronômetro
@@ -196,6 +224,10 @@ export class OnlineScene {
     const elapsed = now() - this.#session.viewReceivedAt;
     const seconds = Math.ceil(Math.max(0, view.timer.remainingMs - elapsed) / 1000);
 
+    if (view.timer.kind === "orixa") {
+      const isUrgent = seconds <= TICK_SOUND_SECONDS && !view.you.orixa;
+      return { text: `Orixá: ${seconds}s`, tone: isUrgent ? "urgent" : "mine", playTick: false };
+    }
     if (view.timer.kind === "mulligan") {
       const isUrgent = seconds <= TICK_SOUND_SECONDS && !view.you.mulliganDone;
       return { text: `Troca: ${seconds}s`, tone: isUrgent ? "urgent" : "mine", playTick: false };
@@ -264,6 +296,13 @@ export class OnlineScene {
     this.#render();
   }
 
+  #confirmOrixa(orixaId) {
+    const view = this.#view;
+    if (!view || view.phase !== "orixa" || view.you.orixa) return;
+    sound.play("click");
+    this.#session.chooseOrixa(orixaId);
+  }
+
   #confirmMulligan() {
     const view = this.#view;
     if (!view || view.phase !== "mulligan" || view.you.mulliganDone) return;
@@ -309,6 +348,14 @@ export class OnlineScene {
           sound.play("newTurn");
           effects.burst({ ...this.#anchor("axe"), color: COLORS.axe, count: 30, speed: 180, life: 800, gravity: 80 });
         }
+        break;
+      }
+      case "orixaReveal": {
+        const colors = { me: view.you.element, opponent: view.opponent.element };
+        for (const side of ["me", "opponent"]) {
+          effects.burst({ ...this.#anchor(side), color: ELEMENT_COLORS[colors[side]], count: 26, speed: 200, life: 700 });
+        }
+        sound.play("newTurn");
         break;
       }
       case "turnEnd":

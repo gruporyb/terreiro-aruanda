@@ -46,3 +46,36 @@ describe("parseClientMessage", () => {
     expect(parse(JSON.stringify({ type: CLIENT.QUEUE_JOIN, name: "a".repeat(5000) })).ok).toBe(false);
   });
 });
+
+describe("mensagens de login, ranking e Orixá", () => {
+  const credential = "x".repeat(900); // o token do Google é longo
+
+  it("aceita Orixá, ranking e login de teste", () => {
+    expect(parse({ type: CLIENT.ORIXA, orixaId: "xango" })).toEqual({ ok: true, message: { type: "orixa", orixaId: "xango" } });
+    expect(parse({ type: CLIENT.RANKING }).ok).toBe(true);
+    expect(parse({ type: CLIENT.AUTH_DEV, name: " Ana " }).message).toEqual({ type: "auth.dev", name: "Ana" });
+  });
+
+  it("aceita o token do Google (longo) só na mensagem de login", () => {
+    expect(parse({ type: CLIENT.AUTH, credential }).message.credential).toBe(credential);
+    expect(parse({ type: CLIENT.PLAY, cardId: "a", extra: "x".repeat(3000) }).ok).toBe(false); // outras mensagens têm limite menor
+  });
+
+  it("rejeita credencial curta, longa demais ou de tipo errado", () => {
+    expect(parse({ type: CLIENT.AUTH, credential: "curta" }).ok).toBe(false);
+    expect(parse({ type: CLIENT.AUTH, credential: "x".repeat(5000) }).ok).toBe(false);
+    expect(parse({ type: CLIENT.AUTH, credential: 123 }).ok).toBe(false);
+    expect(parse({ type: CLIENT.AUTH }).ok).toBe(false);
+  });
+
+  it("rejeita Orixá ausente ou de tipo errado", () => {
+    expect(parse({ type: CLIENT.ORIXA }).ok).toBe(false);
+    expect(parse({ type: CLIENT.ORIXA, orixaId: 7 }).ok).toBe(false);
+  });
+
+  it("entrar na fila sem apelido não troca o apelido salvo (name = null)", () => {
+    expect(parse({ type: CLIENT.QUEUE_JOIN }).message.name).toBe(null);
+    expect(parse({ type: CLIENT.QUEUE_JOIN, name: "   " }).message.name).toBe(null);
+    expect(parse({ type: CLIENT.QUEUE_JOIN, name: "Beto" }).message.name).toBe("Beto");
+  });
+});

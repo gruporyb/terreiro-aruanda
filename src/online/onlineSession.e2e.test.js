@@ -23,17 +23,26 @@ function until(session, predicate, timeoutMs = 3000) {
 }
 
 async function withServer(run, options = {}) {
-  const server = createGameHttpServer(options);
+  const server = createGameHttpServer({ devLogin: true, ...options });
   const port = await server.listen(0, "127.0.0.1");
   const sessions = [];
-  const open = () => {
+  const open = async () => {
     const session = new OnlineSession({ url: `ws://127.0.0.1:${port}/ws` });
     sessions.push(session);
     session.connect();
+    await until(session, (s) => s.status === ONLINE_STATUS.CONNECTED);
+    return session;
+  };
+  /** Abre a sessão, faz o login de teste e entra na fila. */
+  const enter = async (name) => {
+    const session = await open();
+    session.authenticateWith({ kind: "dev", name });
+    await until(session, (s) => s.user);
+    session.joinQueue(name);
     return session;
   };
   try {
-    await run({ open, port });
+    await run({ open, enter, port });
   } finally {
     sessions.forEach((session) => session.close());
     await server.close();
@@ -41,46 +50,62 @@ async function withServer(run, options = {}) {
 }
 
 describe("OnlineSession contra o servidor real", () => {
-  it("conecta, entra na fila, é pareada e recebe a visão da partida", async () => {
+  it("conecta, faz login, entra na fila, é pareada e recebe a visão da partida", async () => {
     if (!hasWebSocket) return;
-    await withServer(async ({ open }) => {
-      const a = open();
-      expect(a.state.status).toBe(ONLINE_STATUS.CONNECTING);
-      await until(a, (s) => s.status === ONLINE_STATUS.CONNECTED);
-      a.joinQueue("Ana");
+    await withServer(async ({ enter }) => {
+      const a = await enter("Ana");
+      expect(a.state.user).toMatchObject({ name: "Ana", points: 0 });
+      expect(a.state.capabilities).toEqual({ google: false, dev: true });
       await until(a, (s) => s.status === ONLINE_STATUS.QUEUED);
 
-      const b = open();
-      await until(b, (s) => s.status === ONLINE_STATUS.CONNECTED);
-      b.joinQueue("Beto");
-
+      const b = await enter("Beto");
       const [stateA, stateB] = await Promise.all([
         until(a, (s) => s.status === ONLINE_STATUS.MATCHED && s.view),
         until(b, (s) => s.status === ONLINE_STATUS.MATCHED && s.view),
       ]);
       expect([stateA.role, stateB.role].sort()).toEqual(["demanda", "terreiro"]);
       expect(stateA.opponentName).toBe("Beto");
-      expect(stateA.view.phase).toBe("mulligan");
+      expect(stateA.view.phase).toBe("orixa");
       expect(a.viewReceivedAt).toBeGreaterThan(0);
     });
   });
 
-  it("joga uma partida curta: troca, jogada, turno e desistência", async () => {
+  it("sem login não se entra na fila; login recusado vira erro de autenticação", async () => {
     if (!hasWebSocket) return;
     await withServer(async ({ open }) => {
-      const [a, b] = [open(), open()];
-      await Promise.all([a, b].map((s) => until(s, (st) => st.status === ONLINE_STATUS.CONNECTED)));
-      a.joinQueue("Ana");
+      const session = await open();
+      session.joinQueue("Ana");
+      const state = await until(session, (s) => s.error);
+      expect(state.error.code).toBe("auth_required");
+
+      session.authenticate("token-que-nao-vale-nada-123");
+      const failed = await until(session, (s) => s.authError);
+      expect(failed.authError.code).toBe("unavailable"); // este servidor não tem o Google configurado
+      expect(failed.user).toBe(null);
+    });
+  });
+
+  it("joga uma partida curta: Orixá, troca, jogada, turno e desistência (anulada no início)", async () => {
+    if (!hasWebSocket) return;
+    await withServer(async ({ enter }) => {
+      const a = await enter("Ana");
       await until(a, (s) => s.status === ONLINE_STATUS.QUEUED);
-      b.joinQueue("Beto");
+      const b = await enter("Beto");
       await Promise.all([a, b].map((s) => until(s, (st) => st.status === ONLINE_STATUS.MATCHED && st.view)));
 
       const demanda = a.state.role === "demanda" ? a : b;
       const terreiro = demanda === a ? b : a;
 
+      // Orixá secreto até os dois escolherem
+      terreiro.chooseOrixa("iemanja");
+      await until(demanda, (s) => s.view.opponent.orixaChosen);
+      expect(demanda.state.view.opponent.orixa).toBe(null);
+      demanda.chooseOrixa("xango");
+      await Promise.all([a, b].map((s) => until(s, (st) => st.view.phase === "mulligan")));
+      expect(terreiro.state.view.opponent).toMatchObject({ orixa: "xango", element: "Fogo" });
+
       // troca (até 3) e confirmação
-      const swap = terreiro.state.view.you.hand.slice(0, 2).map((c) => c.id);
-      terreiro.mulligan(swap);
+      terreiro.mulligan(terreiro.state.view.you.hand.slice(0, 2).map((c) => c.id));
       demanda.mulligan([]);
       await Promise.all([a, b].map((s) => until(s, (st) => st.view.phase === "playing")));
 
@@ -89,23 +114,32 @@ describe("OnlineSession contra o servidor real", () => {
       terreiro.subscribe((_state, list) => events.push(...list));
       const card = demanda.state.view.you.hand[0];
       demanda.play(card.id);
-      // espera o evento da jogada (a contagem de cartas não serve: o passe Guia compra de volta)
       await until(terreiro, () => events.some((e) => e.type === "cardPlayed"));
       expect(events.find((e) => e.type === "cardPlayed").card.id).toBe(card.id);
 
       demanda.endTurn();
       await until(terreiro, (s) => s.view.active === "terreiro");
 
-      // desistência
+      // desistência na rodada 1: partida anulada
       terreiro.close();
-      const ended = await until(demanda, (s) => s.status === ONLINE_STATUS.ENDED);
+      const ended = await until(demanda, (s) => s.status === ONLINE_STATUS.ENDED && s.matchResult);
       expect(ended.view.winner).toBe("you");
-      expect(ended.view.endReason).toBe("abandon");
+      expect(ended.matchResult.outcome).toBe("void");
 
-      // jogar de novo: volta a "fila" sem restos da partida anterior
-      demanda.joinQueue("Beto");
-      expect(demanda.state.view).toBe(null);
+      // jogar de novo: volta a "fila" sem restos da partida anterior, mas continua logado
+      demanda.joinQueue();
+      expect(demanda.state).toMatchObject({ view: null, matchResult: null, user: { name: demanda === a ? "Ana" : "Beto" } });
       await until(demanda, (s) => s.status === ONLINE_STATUS.QUEUED);
+    });
+  });
+
+  it("pede o ranking (vazio no começo), mesmo sem estar em partida", async () => {
+    if (!hasWebSocket) return;
+    await withServer(async ({ open }) => {
+      const session = await open();
+      session.requestRanking();
+      const state = await until(session, (s) => s.ranking);
+      expect(state.ranking).toEqual({ entries: [], me: null, total: 0 });
     });
   });
 
@@ -123,6 +157,8 @@ describe("OnlineSession contra o servidor real", () => {
     session.connect();
     session.play("x");
     session.endTurn();
+    session.chooseOrixa("xango");
+    session.requestRanking();
     expect(session.state.status).toBe(ONLINE_STATUS.CONNECTING);
   });
 });

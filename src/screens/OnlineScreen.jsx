@@ -30,11 +30,11 @@ function QueueWait({ onCancel }) {
   );
 }
 
-function Connecting({ onCancel }) {
+function Connecting({ message, onCancel }) {
   return (
     <div className="status-panel" role="status">
       <div className="spinner" aria-hidden="true" />
-      <h2 className="status-panel__title">Conectando ao servidor...</h2>
+      <h2 className="status-panel__title">{message}</h2>
       <button type="button" className="button" onClick={onCancel}>
         Voltar
       </button>
@@ -42,15 +42,17 @@ function Connecting({ onCancel }) {
   );
 }
 
-function ConnectionProblem({ message, onRetry, onExit }) {
+function ConnectionProblem({ title = "Sem conexão", message, onRetry, onExit }) {
   return (
     <div className="status-panel" role="alert">
-      <h2 className="status-panel__title">Sem conexão</h2>
+      <h2 className="status-panel__title">{title}</h2>
       <p>{message}</p>
       <div className="status-panel__actions">
-        <button type="button" className="button button--primary" onClick={onRetry}>
-          Tentar novamente
-        </button>
+        {onRetry && (
+          <button type="button" className="button button--primary" onClick={onRetry}>
+            Tentar novamente
+          </button>
+        )}
         <button type="button" className="button" onClick={onExit}>
           Voltar ao menu
         </button>
@@ -59,21 +61,40 @@ function ConnectionProblem({ message, onRetry, onExit }) {
   );
 }
 
-/** Fluxo online: conectar, entrar na fila, duelar. */
-export default function OnlineScreen({ nickname, isMuted, onToggleMute, onExit, onRetry, onVictory }) {
+const connectingMessage = (state) => {
+  if (state.user) return "Entrando na fila...";
+  return state.status === ONLINE_STATUS.CONNECTED ? "Confirmando o seu login..." : "Conectando ao servidor...";
+};
+
+/** Fluxo online: conectar, confirmar o login, entrar na fila e duelar. */
+export default function OnlineScreen({ auth, nickname, isMuted, onToggleMute, onExit, onRetry, onAuthFailed, onVictory }) {
   const url = useMemo(() => resolveOnlineUrl(import.meta.env.VITE_ONLINE_URL, window.location), []);
   const { session, state } = useOnlineSession(url);
+  const hasSentLogin = useRef(false);
   const hasJoined = useRef(false);
 
-  // Ao conectar, entra direto na fila (uma única vez; "jogar de novo" usa `rematch`).
+  // 1) Conectou: confirma o login no servidor.
   useEffect(() => {
-    if (state.status === ONLINE_STATUS.CONNECTED && !hasJoined.current) {
-      hasJoined.current = true;
-      session.joinQueue(nickname);
+    if (state.status === ONLINE_STATUS.CONNECTED && !hasSentLogin.current) {
+      hasSentLogin.current = true;
+      session.authenticateWith(auth);
     }
-  }, [state.status, session, nickname]);
+  }, [state.status, session, auth]);
 
-  const rematch = useCallback(() => session.joinQueue(nickname), [session, nickname]);
+  // 2) Login confirmado: entra na fila (uma única vez; "jogar de novo" usa `rematch`).
+  useEffect(() => {
+    if (state.user && !hasJoined.current) {
+      hasJoined.current = true;
+      session.joinQueue(nickname || undefined);
+    }
+  }, [state.user, session, nickname]);
+
+  // 3) Login recusado: encerra o login do navegador (a pessoa precisa entrar de novo).
+  useEffect(() => {
+    if (state.authError) onAuthFailed();
+  }, [state.authError, onAuthFailed]);
+
+  const rematch = useCallback(() => session.joinQueue(nickname || undefined), [session, nickname]);
 
   const { status } = state;
   const isInMatch = status === ONLINE_STATUS.MATCHED;
@@ -87,6 +108,14 @@ export default function OnlineScreen({ nickname, isMuted, onToggleMute, onExit, 
     session.leaveQueue();
     onExit();
   };
+
+  if (state.authError) {
+    return (
+      <div className="app">
+        <ConnectionProblem title="Não foi possível entrar" message={state.authError.message} onExit={onExit} />
+      </div>
+    );
+  }
 
   if (status === ONLINE_STATUS.CLOSED) {
     return (
@@ -103,7 +132,11 @@ export default function OnlineScreen({ nickname, isMuted, onToggleMute, onExit, 
   if (!isDuelVisible) {
     return (
       <div className="app">
-        {status === ONLINE_STATUS.QUEUED ? <QueueWait onCancel={cancelQueue} /> : <Connecting onCancel={onExit} />}
+        {status === ONLINE_STATUS.QUEUED ? (
+          <QueueWait onCancel={cancelQueue} />
+        ) : (
+          <Connecting message={connectingMessage(state)} onCancel={onExit} />
+        )}
       </div>
     );
   }

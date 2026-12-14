@@ -24,7 +24,7 @@ export function createGameHttpServer({ allowedOrigins = [], path = "/ws", ...gam
     gameServer,
     httpServer,
     /** @returns {Promise<number>} porta efetiva (útil com porta 0 nos testes) */
-    listen: (port = 8085, host) =>
+    listen: (port = 8080, host) =>
       new Promise((resolve) => httpServer.listen(port, host, () => resolve(httpServer.address().port))),
     close: () =>
       new Promise((resolve) => {

@@ -1,8 +1,9 @@
 import { RULES } from "../../config/constants.js";
 import { PASSE } from "../../data/cardCatalog.js";
+import { ORIXAS, getOrixa } from "../../data/orixas.js";
 import { shuffle } from "../../utils/random.js";
 import { buildDeck } from "../rules/deck.js";
-import { MATCHUP, effectiveDamage, getMatchup, pickDemandElement } from "../rules/elements.js";
+import { effectiveDamage, getMatchup } from "../rules/elements.js";
 import { drawCards } from "../rules/gameLogic.js";
 import { PVP_RULES, ROLE, axeForRound, opponentOf } from "./pvpRules.js";
 
@@ -14,7 +15,7 @@ import { PVP_RULES, ROLE, axeForRound, opponentOf } from "./pvpRules.js";
  * `events` descreve o que aconteceu, para o cliente animar e narrar.
  */
 
-export const DUEL_PHASE = Object.freeze({ MULLIGAN: "mulligan", PLAYING: "playing", ENDED: "ended" });
+export const DUEL_PHASE = Object.freeze({ ORIXA: "orixa", MULLIGAN: "mulligan", PLAYING: "playing", ENDED: "ended" });
 export const END_REASON = Object.freeze({ LIFE: "life", ABANDON: "abandon" });
 
 const fail = (error) => ({ ok: false, error });
@@ -48,21 +49,21 @@ function createPlayer(role, rng, rules) {
     hand: dealt.hand,
     drawPile: dealt.drawPile,
     discardPile: [],
+    orixa: null,
     mulliganDone: false,
   };
 }
 
 /**
- * Novo duelo, já na fase de troca de cartas. Cada jogador tem seu baralho
- * embaralhado e 5 cartas; a Demanda recebe um elemento sorteado.
+ * Novo duelo, já na escolha de Orixá. Cada jogador tem seu baralho embaralhado
+ * e 5 cartas. As fases são: escolha de Orixá -> troca de cartas -> duelo.
  */
-export function createDuel(rng = Math.random, rules = PVP_RULES, { demandElement = null } = {}) {
+export function createDuel(rng = Math.random, rules = PVP_RULES) {
   return {
     rules,
-    phase: DUEL_PHASE.MULLIGAN,
+    phase: DUEL_PHASE.ORIXA,
     round: 1,
     active: null,
-    demandElement: demandElement ?? pickDemandElement(rng),
     players: {
       [ROLE.TERREIRO]: createPlayer(ROLE.TERREIRO, rng, rules),
       [ROLE.DEMANDA]: createPlayer(ROLE.DEMANDA, rng, rules),
@@ -70,6 +71,45 @@ export function createDuel(rng = Math.random, rules = PVP_RULES, { demandElement
     winner: null,
     endReason: null,
   };
+}
+
+/** Elemento de um jogador (o do seu Orixá), ou null se ainda não escolheu. */
+const elementOf = (player) => getOrixa(player.orixa)?.element ?? null;
+
+/**
+ * Escolha do Orixá. As escolhas ficam SECRETAS até os dois confirmarem; então
+ * são reveladas juntas e começa a troca de cartas.
+ */
+export function submitOrixa(duel, role, orixaId) {
+  if (duel.phase !== DUEL_PHASE.ORIXA) return fail("A escolha de Orixá já terminou.");
+  if (duel.players[role].orixa !== null) return fail("Você já escolheu o seu Orixá.");
+  if (!getOrixa(orixaId)) return fail("Orixá inválido.");
+
+  const updated = withPlayer(duel, role, { ...duel.players[role], orixa: orixaId });
+  return revealOrixasIfReady(updated, [{ type: "orixaChosen", role }]);
+}
+
+/** Tempo da escolha esgotado: quem não escolheu recebe um Orixá sorteado. */
+export function resolveOrixaTimeout(duel, rng = Math.random) {
+  if (duel.phase !== DUEL_PHASE.ORIXA) return fail("A escolha de Orixá já terminou.");
+
+  let current = duel;
+  const events = [];
+  for (const role of Object.values(ROLE)) {
+    if (current.players[role].orixa !== null) continue;
+    const random = ORIXAS[Math.floor(rng() * ORIXAS.length)];
+    current = withPlayer(current, role, { ...current.players[role], orixa: random.id });
+    events.push({ type: "orixaChosen", role });
+  }
+  return revealOrixasIfReady(current, events);
+}
+
+function revealOrixasIfReady(duel, events) {
+  const bothChose = Object.values(duel.players).every((player) => player.orixa !== null);
+  if (!bothChose) return succeed(duel, events);
+
+  const orixas = Object.fromEntries(Object.values(ROLE).map((role) => [role, duel.players[role].orixa]));
+  return succeed({ ...duel, phase: DUEL_PHASE.MULLIGAN }, [...events, { type: "orixaReveal", orixas }]);
 }
 
 /** Começa o turno de `role`: a proteção anterior expira, o Axé renova e a mão é reposta. */
@@ -95,6 +135,7 @@ function startPlaying(duel, rng) {
  * baralho e compra o mesmo número. Quando os dois confirmam, o duelo começa.
  */
 export function submitMulligan(duel, role, cardIds, rng = Math.random) {
+  if (duel.phase === DUEL_PHASE.ORIXA) return fail("Escolha o seu Orixá antes de trocar as cartas.");
   if (duel.phase !== DUEL_PHASE.MULLIGAN) return fail("A troca de cartas já terminou.");
 
   const player = duel.players[role];
@@ -158,7 +199,8 @@ function validateTurnAction(duel, role) {
  *  1. Descarrego remove proteção do adversário;
  *  2. o Ataque atinge o adversário (a proteção absorve primeiro);
  *  3. Defesa e Cura valem para quem jogou; Guia compra cartas.
- * O elemento da Demanda só afeta o dano das entidades do Terreiro.
+ * O dano é modificado pelo elemento do Orixá de quem RECEBE o ataque (+30% ou
+ * metade, conforme o ciclo de elementos), nos dois sentidos.
  */
 export function playCard(duel, role, cardId, rng = Math.random) {
   const turnError = validateTurnAction(duel, role);
@@ -175,9 +217,9 @@ export function playCard(duel, role, cardId, rng = Math.random) {
   const stripped = card.passe.type === PASSE.DESCARREGO ? Math.min(foe.shield, card.passe.amount) : 0;
   const shieldAfterStrip = foe.shield - stripped;
 
-  const hasElementRule = role === ROLE.TERREIRO;
-  const matchup = hasElementRule ? getMatchup(card.element, duel.demandElement) : MATCHUP.NEUTRAL;
-  const damage = hasElementRule ? effectiveDamage(card.power, card.element, duel.demandElement) : card.power;
+  const foeElement = elementOf(foe);
+  const matchup = getMatchup(card.element, foeElement);
+  const damage = effectiveDamage(card.power, card.element, foeElement);
   const absorbed = Math.min(shieldAfterStrip, damage);
   const lifeDamage = damage - absorbed;
 
@@ -248,12 +290,12 @@ export function viewFor(duel, role, timer = null) {
   const me = duel.players[role];
   const foe = duel.players[opponentOf(role)];
   const youWon = duel.winner === role;
+  const isRevealed = duel.phase !== DUEL_PHASE.ORIXA; // o Orixá do adversário só aparece depois da revelação
 
   return {
     phase: duel.phase,
     round: duel.round,
     active: duel.active,
-    demandElement: duel.demandElement,
     timer,
     winner: duel.winner ? (youWon ? "you" : "opponent") : null,
     endReason: duel.endReason,
@@ -266,6 +308,8 @@ export function viewFor(duel, role, timer = null) {
       maxAxe: me.maxAxe,
       hand: me.hand,
       deckCount: me.drawPile.length,
+      orixa: me.orixa,
+      element: elementOf(me),
       mulliganDone: me.mulliganDone,
     },
     opponent: {
@@ -277,6 +321,9 @@ export function viewFor(duel, role, timer = null) {
       maxAxe: foe.maxAxe,
       handCount: foe.hand.length,
       deckCount: foe.drawPile.length,
+      orixaChosen: foe.orixa !== null,
+      orixa: isRevealed ? foe.orixa : null,
+      element: isRevealed ? elementOf(foe) : null,
       mulliganDone: foe.mulliganDone,
     },
   };

@@ -156,78 +156,145 @@ jogada esperada é aceita. Texto e ordem em `game/tutorial/tutorialSteps.js`.
 
 ## Jogar online (duelo entre duas pessoas)
 
-No menu, **Jogar online** coloca você numa **fila virtual**. Ao surgir outro
-jogador, vocês duelam: **um é o Terreiro e o outro a Demanda** (sorteado).
+O modo online exige **login com o Google**. No menu, **Jogar online** coloca você
+numa **fila virtual**; ao surgir outro jogador, vocês duelam: **um é o Terreiro e
+o outro a Demanda** (sorteado).
 
-**Regras do duelo**
+**Etapas de uma partida**
 
-- Os dois começam **iguais**: mesma vida (30), mesmo Axé (3 na 1ª rodada, +1 por
-  rodada até 6) e baralhos de mesma composição (cada um com o seu, embaralhado).
-- **30 segundos por turno.** Ao zerar, o turno passa sozinho.
-- **Primeira rodada:** cada jogador pode **trocar até 3 cartas** (30 s; quem não
-  confirmar mantém a mão). O duelo começa quando os dois confirmam ou o tempo acaba.
-- Cartas jogadas atacam o **adversário**. A **Defesa** vira proteção, que dura até
-  o início do seu próximo turno. **Cura** restaura sua vida, **Guia** compra
-  cartas e **Descarrego** tira proteção do adversário antes do dano.
-- A **Demanda** tem um elemento sorteado: as entidades do Terreiro causam +30% ou
-  metade contra ele (mesmas regras do jogo solo). Em compensação, **a Demanda
-  joga primeiro**. Isso fica em `PVP_RULES`, em `game/pvp/pvpRules.js`.
-- Vence quem zerar a vida do outro **ou** quem ficar na partida se o oponente
-  desistir ou cair. Cada vitória online também rende um **sacramento**.
+1. **Escolha do Orixá** (30 s): cada um escolhe, em segredo, um Orixá. As escolhas só
+   são reveladas quando os dois confirmam (quem não escolher recebe um sorteado).
+2. **Troca de cartas** (30 s): cada um pode trocar **até 3 cartas**. Já dá para ver o
+   Orixá do adversário e planejar. Quem não confirmar mantém a mão.
+3. **Duelo**: **30 segundos por turno** (ao zerar, o turno passa sozinho).
 
-**Rodar localmente** (dois terminais)
+**Os dois começam iguais**: mesma vida (30), mesmo Axé (3 na 1ª rodada, +1 por rodada
+até 6) e baralhos de mesma composição (cada um com o seu, embaralhado). Cartas jogadas
+atacam o adversário; a **Defesa** vira proteção até o início do seu próximo turno;
+**Cura** restaura sua vida, **Guia** compra cartas e **Descarrego** tira proteção do
+adversário antes do dano. A **Demanda joga primeiro**; como os papéis são sorteados,
+essa vantagem se distribui ao acaso.
+
+**Orixás: fortificação e fraqueza.** Cada Orixá representa um elemento e define a
+**sua proteção**: as entidades do elemento que ele vence causam **metade** do dano em
+você (fortificação); as do elemento que o vence causam **+30%** (fraqueza). Vale nos
+dois sentidos e arredonda para baixo. Mata é neutra. As cartas mostram o selo
+**+30%** ou **½** contra o Orixá do adversário.
+
+| Orixá | Elemento | Resiste a | Teme |
+|---|---|---|---|
+| Iemanjá | Água | Fogo | Ar |
+| Xangô | Fogo | Terra | Água |
+| Iansã | Ar | Água | Terra |
+| Obaluaiê | Terra | Ar | Fogo |
+
+(O ciclo é: Água vence Fogo, Fogo vence Terra, Terra vence Ar, Ar vence Água.
+Para ter mais Orixás, acrescente itens em `data/orixas.js`.)
+
+Vence quem zerar a vida do outro **ou** quem ficar se o oponente desistir ou cair.
+Cada vitória online também rende um **sacramento**.
+
+## Pontos e ranking
+
+| | Fórmula |
+|---|---|
+| **Vitória** | 10 fixos + 1 por vida restante (+3 se a vida estiver cheia) + 2 por rodada + 1 × vitórias consecutivas |
+| **Derrota** | perde 10 fixos + 3 por rodada + 2 × derrotas consecutivas |
+
+Como a fórmula foi interpretada (valores em `game/pvp/scoring.js`):
+
+- **Vida** é a que o vencedor tem ao final; **rodadas** é a rodada em que a partida terminou.
+- **Sequência conta a partida atual**: a 1ª vitória de uma sequência já vale 1 × 1.
+- Os pontos **nunca ficam abaixo de zero**.
+- **Desistir antes da rodada 2 anula a partida** (ninguém ganha nem perde), para que
+  ninguém fabrique pontos desistindo logo no começo.
+- Exemplo: vitória na rodada 2 com 30 de vida e 1ª vitória = 10 + 30 + 3 + 4 + 1 = **48**.
+
+O **Ranking** (no menu, aberto a todos) mostra os 50 primeiros por pontos (desempate:
+mais vitórias, depois menos partidas) e a sua posição, mesmo fora do topo. Ele exibe
+só apelidos e números, nunca identificadores.
+
+## Login com Google
+
+1. No [Google Cloud Console](https://console.cloud.google.com/), vá em *APIs e serviços >
+   Credenciais > Criar credenciais > ID do cliente OAuth* e escolha **Aplicativo da Web**
+   (configure a tela de consentimento se pedido).
+2. Em **Origens JavaScript autorizadas**, inclua `http://localhost:5173` e o domínio do site.
+3. Use o **mesmo ID do cliente** no site (`VITE_GOOGLE_CLIENT_ID`) e no servidor (`GOOGLE_CLIENT_ID`).
+
+Como funciona: o navegador recebe um token (JWT) do Google e o envia ao servidor, que
+**verifica a assinatura (RS256) com as chaves públicas do Google**, o emissor, o seu ID
+de cliente e a validade. Só então a conta vale. O servidor guarda apenas um
+identificador, o **apelido** (começa com o seu primeiro nome; pode ser trocado no menu)
+e os números do jogo, **nunca o e-mail**. O login fica só na aba do navegador e expira
+com o token. Informe isso na política de privacidade do site (LGPD).
+
+> Se o site definir o cabeçalho `Cross-Origin-Opener-Policy`, use `same-origin-allow-popups`,
+> senão o pop-up do Google não consegue devolver o resultado.
+
+**Sem Google, para desenvolver:** inicie o servidor com `ALLOW_DEV_LOGIN=1`; o menu
+mostra "Entrar como convidado (teste local)" (só em `npm run dev`). O servidor
+**recusa iniciar** com `NODE_ENV=production` e `ALLOW_DEV_LOGIN` juntos.
+
+## Rodar localmente e publicar
 
 ```bash
 npm install
-npm run server   # servidor online em ws://localhost:8080/ws
-npm run dev      # o Vite repassa /ws para o servidor
+ALLOW_DEV_LOGIN=1 npm run server   # servidor online em ws://localhost:8080/ws
+npm run dev                        # o Vite repassa /ws para o servidor
 ```
-
-Abra o jogo em duas abas (ou dois aparelhos) e toque em *Jogar online* nas duas.
-
-**Publicar**
 
 | Variável | Onde | Para quê |
 |---|---|---|
+| `VITE_GOOGLE_CLIENT_ID` | build do site | ID do cliente OAuth (público) |
+| `VITE_ONLINE_URL` | build do site | endereço do servidor, ex.: `wss://jogo.exemplo.com/ws` |
+| `GOOGLE_CLIENT_ID` | servidor | o mesmo ID; sem ele o login do Google fica desativado |
+| `ALLOWED_ORIGINS` | servidor | origens permitidas, separadas por vírgula. Vazio aceita qualquer uma |
+| `DATA_FILE` | servidor | onde ficam jogadores e pontos (padrão `./data/jogadores.json`) |
 | `PORT`, `HOST` | servidor | porta e interface (padrão 8080) |
-| `ALLOWED_ORIGINS` | servidor | origens permitidas, separadas por vírgula (ex.: `https://jogo.exemplo.com`). Vazio aceita qualquer uma |
-| `VITE_ONLINE_URL` | build do site | endereço do servidor, ex.: `wss://jogo.exemplo.com/ws` (veja `.env.example`) |
+| `ALLOW_DEV_LOGIN` | servidor | login de teste: **só em desenvolvimento** |
 
-Use `wss://` (HTTPS) em produção, normalmente atrás de um proxy reverso que
-repasse o WebSocket. `GET /health` informa conexões, fila e partidas.
+Use `wss://` em produção (proxy reverso repassando o WebSocket). O arquivo de dados é
+gravado de forma atômica, e o servidor **recusa iniciar** se ele estiver corrompido (em
+vez de apagá-lo): faça backup dele. `GET /health` informa conexões, fila, partidas e jogadores.
 
-**Arquitetura**
+## Arquitetura do online
 
 ```
 server/
-├── index.js / createServer.js   # HTTP + WebSocket (biblioteca ws)
-├── gameServer.js                # conexões, fila e partidas (sem WebSocket: testável em memória)
+├── index.js / createServer.js   # HTTP + WebSocket (biblioteca ws), variáveis de ambiente
+├── gameServer.js                # conexões, login, fila, partidas e pontos (testável em memória)
+├── auth/googleVerifier.js       # verificação do token do Google (RS256, node:crypto)
+├── store/userStore.js           # jogadores e estatísticas (memória + arquivo JSON)
 ├── matchmaker.js                # fila virtual e sorteio dos papéis
-├── match.js                     # partida autoritativa + relógio de 30 s
+├── match.js                     # partida autoritativa + relógios (Orixá, troca, turno)
 ├── protocol.js                  # mensagens e validação (compartilhado com o cliente)
 └── wsTransport.js               # adaptador ws (origem, tamanho máximo, heartbeat)
-src/game/pvp/                    # regras PURAS do duelo (duel.js, pvpRules.js)
-src/online/                      # OnlineSession (WebSocket), estado puro e narração dos eventos
-src/game/online/                 # cena do duelo: HUD, troca de cartas, cartas do adversário
+src/game/pvp/                    # regras PURAS: duel.js, scoring.js, ranking.js, orixaInfo.js
+src/auth/                        # login do Google no navegador (token, armazenamento)
+src/online/                      # OnlineSession (WebSocket), estado puro e narração
+src/game/online/                 # cena do duelo: HUD, Orixá, troca de cartas, cartas do adversário
+src/screens/                     # menu, ranking e fluxo online
 ```
 
-- **O servidor decide tudo.** O cliente só envia intenções (`mulligan`, `play`,
-  `endTurn`) e recebe a visão atualizada: a mão do adversário **nunca** é enviada.
-- Toda mensagem é validada (tipo, formato e tamanho); há limite de mensagens por
-  segundo e *heartbeat* que derruba conexões "fantasma".
+- **O servidor decide tudo.** O cliente só envia intenções (`orixa`, `mulligan`, `play`,
+  `endTurn`); o Orixá e a mão do adversário **nunca** são enviados antes da hora.
+- Toda mensagem é validada (tipo, formato e tamanho), há limite de mensagens por segundo,
+  *heartbeat* para derrubar conexões fantasma e **uma partida por conta** por vez (a mesma
+  conta não joga contra si mesma em duas abas).
 - O relógio é injetável, então os testes avançam o tempo sem esperar.
 
 **Limitações conhecidas**
 
-- Sem login, ranking ou reconexão: cair no meio da partida conta como desistência.
-- Fila e partidas ficam na memória de **um** processo (não escala para vários
-  servidores sem um armazenamento compartilhado).
-- Os sacramentos ficam no navegador e vitórias por abandono também contam, então
-  não há proteção contra combinar derrotas/desistências para "fazer" sacramentos.
-- Se uma pessoa ficar sozinha na fila, ela espera: não há oponente automático.
+- Sem reconexão: cair no meio da partida conta como desistência.
+- Fila, partidas e pontos ficam em **um** processo (arquivo JSON); para vários servidores
+  seria preciso um banco de dados.
+- Nada impede duas pessoas de combinarem partidas (ou criarem várias contas) para subir
+  no ranking. A anulação de desistências precoces só reduz o problema.
+- Quem ficar sozinho na fila espera: não há oponente automático.
 
-**Testes do online** (`npm test`): regras do duelo, protocolo, fila, partidas com
-relógio falso, **servidor real com sockets reais** (`server/e2e.test.js`) e
-cliente real contra servidor real (`src/online/onlineSession.e2e.test.js`). Os
-testes de socket usam o `WebSocket` nativo do Node 22+ (em versões anteriores
-eles são ignorados).
+**Testes** (`npm test`): regras do duelo, pontuação, ranking, armazenamento (com arquivo
+real), verificação do token (assinaturas forjadas, expiradas, algoritmo `none`...),
+protocolo, fila, partidas com relógio falso, **servidor real com sockets reais** e
+cliente real contra servidor real. Os testes de socket usam o `WebSocket` nativo do
+Node 22+ (em versões anteriores são ignorados).

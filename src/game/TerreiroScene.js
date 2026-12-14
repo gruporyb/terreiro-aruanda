@@ -220,7 +220,7 @@ export class TerreiroScene {
       card.power > 0 ? getMatchup(card.element, demandElement) : MATCHUP.NEUTRAL,
     );
     this.#endTurnButton.setEnabled(this.#isPlaying());
-    this.#overlay.update(state.status, this.#session.reward ? describeReward(this.#session.reward) : null);
+    this.#overlay.update(state.status, { reward: this.#session.reward ? describeReward(this.#session.reward) : null });
     this.#renderTutorial();
   }
 

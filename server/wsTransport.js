@@ -1,7 +1,7 @@
 import { WebSocketServer } from "ws";
 
 const OPEN = 1;
-const MAX_PAYLOAD_BYTES = 4096;
+const MAX_PAYLOAD_BYTES = 8192; // comporta o token do Google
 const HEARTBEAT_MS = 20_000;
 
 /**

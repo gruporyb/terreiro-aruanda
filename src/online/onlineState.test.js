@@ -59,4 +59,33 @@ describe("applyServerMessage", () => {
   it("withStatus troca o status e (opcionalmente) o erro", () => {
     expect(withStatus(initialOnlineState(), "closed", { code: "x", message: "y" })).toMatchObject({ status: "closed", error: { code: "x" } });
   });
+
+  it("hello informa os tipos de login aceitos", () => {
+    const { state } = apply(initialOnlineState(), { type: "hello", rules: {}, auth: { google: true, dev: false } });
+    expect(state.capabilities).toEqual({ google: true, dev: false });
+  });
+
+  it("login: guarda o perfil e limpa o erro; recusa guarda o erro e limpa o perfil", () => {
+    let { state } = apply(initialOnlineState(), { type: "auth.error", code: "expired", message: "Expirou" });
+    expect(state).toMatchObject({ user: null, authError: { code: "expired", message: "Expirou" } });
+
+    ({ state } = apply(state, { type: "auth.ok", user: { name: "Maria", points: 10, rank: 3 } }));
+    expect(state).toMatchObject({ user: { name: "Maria", points: 10, rank: 3 }, authError: null });
+
+    ({ state } = apply(state, { type: "auth.error", code: "failed", message: "x" }));
+    expect(state.user).toBe(null);
+  });
+
+  it("ranking e resultado da partida", () => {
+    let { state } = apply(initialOnlineState(), { type: "ranking", entries: [{ rank: 1 }], me: null, total: 1 });
+    expect(state.ranking).toEqual({ entries: [{ rank: 1 }], me: null, total: 1 });
+
+    ({ state } = apply(state, { type: "match.result", outcome: "win", delta: 48, points: 48, rank: 1 }));
+    expect(state.matchResult).toEqual({ outcome: "win", delta: 48, points: 48, rank: 1 });
+  });
+
+  it("resetMatch limpa o resultado, mas mantém o login e o ranking", () => {
+    const state = { ...initialOnlineState(), user: { name: "Maria" }, ranking: { total: 1 }, matchResult: { outcome: "win" }, view: {}, role: "demanda" };
+    expect(resetMatch(state)).toMatchObject({ matchResult: null, view: null, role: null, user: { name: "Maria" }, ranking: { total: 1 } });
+  });
 });

@@ -58,11 +58,36 @@ export class OnlineSession {
     socket.onerror = () => this.#handleClose();
   }
 
+  /** Login do Google: envia o token (o servidor o verifica). */
+  authenticate(credential) {
+    this.#send({ type: CLIENT.AUTH, credential });
+  }
+
+  /** Login de teste (só funciona se o servidor permitir). */
+  authenticateDev(name) {
+    this.#send({ type: CLIENT.AUTH_DEV, name });
+  }
+
+  /** Faz o login conforme o tipo da credencial guardada no navegador. */
+  authenticateWith(auth) {
+    if (auth.kind === "google") this.authenticate(auth.credential);
+    else this.authenticateDev(auth.name);
+  }
+
+  requestRanking() {
+    this.#send({ type: CLIENT.RANKING });
+  }
+
+  /** `name` opcional: sem ele, o servidor mantém o apelido salvo. */
   joinQueue(name) {
     this.reward = null;
     this.rewardClaimed = false;
     this.#setState(resetMatch(this.#state));
-    this.#send({ type: CLIENT.QUEUE_JOIN, name });
+    this.#send({ type: CLIENT.QUEUE_JOIN, ...(name ? { name } : {}) });
+  }
+
+  chooseOrixa(orixaId) {
+    this.#send({ type: CLIENT.ORIXA, orixaId });
   }
 
   leaveQueue() {

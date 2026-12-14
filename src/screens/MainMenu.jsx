@@ -1,6 +1,10 @@
 import ElementGuide from "../components/ElementGuide.jsx";
+import GoogleSignInButton from "../components/GoogleSignInButton.jsx";
+import OrixaGuide from "../components/OrixaGuide.jsx";
+import ScoringGuide from "../components/ScoringGuide.jsx";
 import IconLegend from "../components/IconLegend.jsx";
 import SoundToggle from "../components/SoundToggle.jsx";
+import { GOOGLE_CLIENT_ID, SHOW_DEV_LOGIN } from "../config/auth.js";
 import { DIFFICULTIES, DIFFICULTY_ORDER } from "../data/difficulties.js";
 import { sound } from "../game/audio/sound.js";
 import { MAX_NAME_LENGTH } from "../../server/protocol.js";
@@ -27,7 +31,34 @@ function Sacramentos({ progress }) {
   );
 }
 
-/** Tela inicial: dificuldade, sacramentos, jogar e tutorial. */
+function Account({ auth, onGoogleCredential, onDevLogin, onSignOut }) {
+  if (auth) {
+    return (
+      <section className="account" aria-label="Conta">
+        <p>
+          Conectado como <strong>{auth.name}</strong>
+        </p>
+        <button type="button" className="button button--small" onClick={onSignOut}>
+          Sair
+        </button>
+      </section>
+    );
+  }
+  return (
+    <section className="account account--stacked" aria-label="Conta">
+      <p>Entre com o Google para jogar online e aparecer no ranking.</p>
+      <GoogleSignInButton clientId={GOOGLE_CLIENT_ID} onCredential={onGoogleCredential} />
+      {SHOW_DEV_LOGIN && (
+        <button type="button" className="button button--small" onClick={onDevLogin}>
+          Entrar como convidado (teste local)
+        </button>
+      )}
+      <p className="account__hint">Guardamos só o seu apelido e os pontos, nunca o e-mail.</p>
+    </section>
+  );
+}
+
+/** Tela inicial: conta, dificuldade, sacramentos, jogar, online, ranking e tutorial. */
 export default function MainMenu({
   difficulty,
   onDifficultyChange,
@@ -37,8 +68,13 @@ export default function MainMenu({
   onToggleMute,
   nickname,
   onNicknameChange,
+  auth,
+  onGoogleCredential,
+  onDevLogin,
+  onSignOut,
   onPlay,
   onOnline,
+  onRanking,
   onTutorial,
 }) {
   const click = (action) => () => {
@@ -55,6 +91,8 @@ export default function MainMenu({
       <p className="menu__subtitle">O Jogo de Cartas</p>
 
       <Sacramentos progress={progress} />
+
+      <Account auth={auth} onGoogleCredential={onGoogleCredential} onDevLogin={onDevLogin} onSignOut={onSignOut} />
 
       <fieldset className="difficulty">
         <legend className="difficulty__legend">Dificuldade</legend>
@@ -92,8 +130,11 @@ export default function MainMenu({
         <button type="button" className="button button--primary" onClick={click(onPlay)}>
           Jogar
         </button>
-        <button type="button" className="button" onClick={click(onOnline)}>
+        <button type="button" className="button" onClick={click(onOnline)} disabled={!auth}>
           Jogar online
+        </button>
+        <button type="button" className="button" onClick={click(onRanking)}>
+          Ranking
         </button>
         <button type="button" className="button button--secondary" onClick={click(onTutorial)}>
           Tutorial
@@ -102,7 +143,7 @@ export default function MainMenu({
       </div>
 
       <label className="nickname">
-        <span className="nickname__label">Apelido para o jogo online</span>
+        <span className="nickname__label">Apelido (aparece no ranking online)</span>
         <input
           type="text"
           className="nickname__input"
@@ -114,7 +155,7 @@ export default function MainMenu({
       </label>
 
       <details className="help">
-        <summary>Como jogar, elementos e legenda dos ícones</summary>
+        <summary>Como jogar, elementos, Orixás e pontos</summary>
         <p>
           Arraste as cartas da mão até a gira para chamar as entidades. Cada
           carta custa Axé (número no círculo escuro). Quando o Axé acabar,
@@ -123,13 +164,16 @@ export default function MainMenu({
           {SACRAMENTOS_TO_UNLOCK} você libera a Demanda suprema.
         </p>
         <p>
-          <strong>Online:</strong> você entra numa fila e duela contra outra
-          pessoa. Um será o Terreiro e o outro a Demanda, com a mesma vida e o
-          mesmo Axé. Cada turno tem 30 segundos e, na primeira rodada, você pode
-          trocar até 3 cartas. A Demanda joga primeiro.
+          <strong>Online:</strong> exige login com o Google. Você entra numa fila e
+          duela contra outra pessoa. Um será o Terreiro e o outro a Demanda, com a
+          mesma vida e o mesmo Axé. No início cada um escolhe um Orixá; depois, na
+          primeira rodada, dá para trocar até 3 cartas. Cada turno tem 30 segundos
+          e a Demanda joga primeiro.
         </p>
         <IconLegend />
         <ElementGuide />
+        <OrixaGuide />
+        <ScoringGuide />
       </details>
     </main>
   );

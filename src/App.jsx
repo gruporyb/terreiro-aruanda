@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useAuth } from "./auth/useAuth.js";
 import SiteLayout from "./components/SiteLayout.jsx";
 import { DEFAULT_DIFFICULTY, isDifficulty } from "./data/difficulties.js";
 import { sound } from "./game/audio/sound.js";
@@ -13,6 +14,7 @@ import { usePersistentState } from "./hooks/usePersistentState.js";
 import GameScreen from "./screens/GameScreen.jsx";
 import MainMenu from "./screens/MainMenu.jsx";
 import OnlineScreen from "./screens/OnlineScreen.jsx";
+import RankingScreen from "./screens/RankingScreen.jsx";
 
 /** Alterna entre o menu, a partida solo/tutorial e o duelo online. */
 export default function App() {
@@ -21,7 +23,8 @@ export default function App() {
   const [progress, setProgress] = usePersistentState("terreiro.progress", createProgress(), isValidProgress);
   const [isMuted, setMuted] = usePersistentState("terreiro.muted", false, (v) => typeof v === "boolean");
   const [nickname, setNickname] = usePersistentState("terreiro.nickname", "", (v) => typeof v === "string");
-  // Qual tela está aberta: null = menu; { kind: "solo", session } ou { kind: "online" }.
+  const { auth, signInWithGoogle, signInForTests, signOut } = useAuth();
+  // Qual tela está aberta: null = menu; { kind: "solo", session }, { kind: "online" } ou { kind: "ranking" }.
   const [screen, setScreen] = useState(null);
   const [onlineAttempt, setOnlineAttempt] = useState(0); // muda para reconectar do zero
 
@@ -71,14 +74,17 @@ export default function App() {
       {screen?.kind === "online" && (
         <OnlineScreen
           key={onlineAttempt}
+          auth={auth}
           nickname={nickname}
           isMuted={isMuted}
           onToggleMute={toggleMute}
           onExit={goToMenu}
           onRetry={() => setOnlineAttempt((attempt) => attempt + 1)}
+          onAuthFailed={signOut}
           onVictory={handleVictory}
         />
       )}
+      {screen?.kind === "ranking" && <RankingScreen auth={auth} onExit={goToMenu} onAuthFailed={signOut} />}
       {!screen && (
         <MainMenu
           difficulty={difficulty}
@@ -89,8 +95,13 @@ export default function App() {
           onToggleMute={toggleMute}
           nickname={nickname}
           onNicknameChange={setNickname}
+          auth={auth}
+          onGoogleCredential={signInWithGoogle}
+          onDevLogin={() => signInForTests(nickname)}
+          onSignOut={signOut}
           onPlay={() => startSolo(createSession({ mode: SESSION_MODE.GAME, difficulty }))}
-          onOnline={() => setScreen({ kind: "online" })}
+          onOnline={() => auth && setScreen({ kind: "online" })}
+          onRanking={() => setScreen({ kind: "ranking" })}
           onTutorial={() => startSolo(createSession({ mode: SESSION_MODE.TUTORIAL }))}
         />
       )}
