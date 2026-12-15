@@ -4,6 +4,7 @@ import { createLayout } from "../config/layout.js";
 import { sound } from "./audio/sound.js";
 import { loadCardArt } from "./cardArt.js";
 import { DragController } from "./DragController.js";
+import { BoardBackground } from "./BoardBackground.js";
 import { DropZone } from "./DropZone.js";
 import { Effects } from "./effects/Effects.js";
 import { ELEMENT_COLORS } from "./elementColors.js";
@@ -102,9 +103,11 @@ export class TerreiroScene {
       onDrop: (view, isOverZone) => this.#handleDrop(view, isOverZone),
     });
 
+    const boardBackground = new BoardBackground(layout);
     // Ordem de empilhamento (o "mundo" balança no tremor; os efeitos ficam por cima de tudo):
     // mesa, HUD, botão, mão, contornos, painel de dicas e overlay de fim de partida.
     this.#world.addChild(
+      boardBackground,
       this.#table,
       this.#hud,
       this.#endTurnButton,
@@ -278,38 +281,83 @@ export class TerreiroScene {
     }
   }
 
+
   #playCardEffects(card, damage, matchup) {
     const effects = this.#effects;
     const table = this.#anchor("table");
     const demand = this.#anchor("demand");
+    const elementColor = ELEMENT_COLORS[card.element];
 
-    effects.burst({ ...table, color: ELEMENT_COLORS[card.element], count: 30, speed: 250 });
+    // A carta libera sua energia na Gira e a energia percorre a arena.
+    effects.invoke({
+      from: table,
+      to: demand,
+      color: elementColor,
+    });
+
     sound.play("play");
 
+    // O impacto na Demanda acontece depois da viagem da energia.
     if (card.power > 0) {
-      effects.floatText(`-${damage}`, { ...demand, color: COLORS.demand, size: 28 });
-      effects.burst({ ...demand, color: COLORS.demand, count: 14, speed: 150, life: 500 });
+      effects.after(280, () => {
+        effects.floatText(`-${damage}`, {
+          ...demand,
+          color: COLORS.demand,
+          size: 28,
+        });
+
+        effects.burst({
+          ...demand,
+          color: COLORS.demand,
+          count: 24,
+          speed: 190,
+          life: 620,
+          size: 4,
+          gravity: 80,
+        });
+
+        effects.flash(COLORS.demand, 0.12, 220);
+      });
     }
+
     if (matchup !== MATCHUP.NEUTRAL) {
       const isStrong = matchup === MATCHUP.STRONG;
+
       effects.floatText(MATCHUP_LABEL[matchup], {
         x: table.x,
         y: table.y - 30,
         color: isStrong ? COLORS.good : COLORS.borderBlocked,
         size: 32,
       });
+
       effects.after(120, () => sound.play(isStrong ? "strong" : "weak"));
     }
+
     if (card.passe.type === PASSE.CURA) {
       const harmony = this.#anchor("harmony");
-      effects.floatText(`+${card.passe.amount}`, { ...harmony, color: COLORS.good, size: 26 });
-      effects.burst({ ...harmony, color: COLORS.good, count: 16, speed: 120, life: 600, gravity: -60 });
+
+      effects.after(280, () => {
+        effects.floatText(`+${card.passe.amount}`, {
+          ...harmony,
+          color: COLORS.good,
+          size: 26,
+        });
+
+        effects.burst({
+          ...harmony,
+          color: COLORS.good,
+          count: 16,
+          speed: 120,
+          life: 600,
+          gravity: -60,
+        });
+      });
+
       effects.after(220, () => sound.play("heal"));
     } else if (card.passe.type === PASSE.GUIA) {
       effects.after(220, () => sound.play("draw"));
     }
   }
-
   /**
    * Sequência do fim do giro: a demanda ataca, a proteção reage, o dano chega
    * à Harmonia e um novo giro começa. A entrada fica travada até o fim.

@@ -5,6 +5,6 @@ export default defineConfig({
   plugins: [react()],
   server: {
     // No desenvolvimento, /ws vai para o servidor online local (npm run server).
-    proxy: { "/ws": { target: "ws://localhost:8080", ws: true } },
+    proxy: { "/ws": { target: "ws://localhost:8085", ws: true } },
   },
 });

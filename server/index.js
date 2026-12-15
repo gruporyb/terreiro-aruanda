@@ -3,7 +3,7 @@ import { createGameHttpServer } from "./createServer.js";
 import { openFileUserStore } from "./store/userStore.js";
 
 const env = process.env;
-const port = Number(env.PORT) || 8080;
+const port = Number(env.PORT) || 8085;
 const host = env.HOST || undefined;
 const allowedOrigins = (env.ALLOWED_ORIGINS ?? "")
   .split(",")
